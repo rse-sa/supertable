@@ -14,4 +14,5 @@ return [
     'filter_not_found'      => 'الفلتر غير موجود',
     'filter_deleted'        => 'تم حذف الفلتر بنجاح',
     'filter_loaded'         => 'تم تحميل الفلتر بنجاح',
+    'shown_columns'         => 'الأعمدة المعروضة',
 ];

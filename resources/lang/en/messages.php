@@ -14,4 +14,5 @@ return [
     'filter_not_found'      => 'Filter not found',
     'filter_deleted'        => 'Filter deleted successfully',
     'filter_loaded'         => 'Filter loaded successfully',
+    'shown_columns'         => 'Shown columns',
 ];

@@ -32,6 +32,10 @@ class SuperTableConfig
 
     public bool $savedFilters = false;
 
+    public bool $columnsControl = false;
+
+    public int $searchDebounce = 250;
+
     public ?Closure $searchCallback = null;
 
     public string $orderBy = 'id';
@@ -122,9 +126,39 @@ class SuperTableConfig
         return $this;
     }
 
+    /**
+     * Let each user pick the shown columns from a menu in the header bar.
+     */
+    public function withColumnsControl(bool $enabled = true): self
+    {
+        $this->columnsControl = $enabled;
+
+        return $this;
+    }
+
+    /**
+     * Wait this long after typing stops before searching. Raise it for big tables.
+     */
+    public function setSearchDebounce(int $milliseconds): self
+    {
+        $this->searchDebounce = $milliseconds;
+
+        return $this;
+    }
+
     public function getColumns(): array
     {
         return $this->columns;
+    }
+
+    public function hasColumnsControl(): bool
+    {
+        return $this->columnsControl;
+    }
+
+    public function getSearchDebounce(): int
+    {
+        return $this->searchDebounce;
     }
 
     public function getFilters(): array

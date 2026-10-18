@@ -1,6 +1,7 @@
 <?php
 
 use RSE\SuperTable\Support\AuthCurrentUserResolver;
+use RSE\SuperTable\Support\SessionColumnVisibilityStore;
 use RSE\SuperTable\Support\SessionPerPageStore;
 
 return [
@@ -31,5 +32,19 @@ return [
     */
 
     'per_page_store' => SessionPerPageStore::class,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Column Visibility Store
+    |--------------------------------------------------------------------------
+    |
+    | Persists each user's shown/hidden columns for tables that enable the
+    | columns control (SuperTableConfig::withColumnsControl()). Defaults to
+    | the session. Bind your own RSE\SuperTable\Contracts\ColumnVisibilityStore
+    | to keep the choices in a settings table instead.
+    |
+    */
+
+    'column_visibility_store' => SessionColumnVisibilityStore::class,
 
 ];

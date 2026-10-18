@@ -7,10 +7,13 @@ use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection as SupportCollection;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
+use RSE\SuperTable\Column;
+use RSE\SuperTable\Contracts\ColumnVisibilityStore;
 use RSE\SuperTable\Contracts\CurrentUserResolver;
 use RSE\SuperTable\Contracts\PerPageStore;
 use RSE\SuperTable\Models\SuperTableFilter;
@@ -52,6 +55,9 @@ class SuperTableComponent extends Component
 
     public ?int $selectedFilterId = null;
 
+    /** @var string[] keys of the columns the user doesn't see (columns control only) */
+    public array $hiddenColumns = [];
+
     protected $listeners = ['searchTextUpdated'];
 
     public function mount(string $tableName): void
@@ -78,6 +84,8 @@ class SuperTableComponent extends Component
         foreach ($this->filters() as $filter) {
             $this->filters[$filter->getKey()] = $filter->getValue();
         }
+
+        $this->hiddenColumns = $this->resolveHiddenColumns();
     }
 
     public function getConfig(): SuperTableConfig
@@ -94,6 +102,67 @@ class SuperTableComponent extends Component
     public function filters(): array
     {
         return $this->getConfig()->getFilters() ?? [];
+    }
+
+    /**
+     * @return array|Column[]
+     */
+    public function visibleColumns(): array
+    {
+        if (! $this->getConfig()->hasColumnsControl()) {
+            return $this->columns();
+        }
+
+        return array_filter(
+            $this->columns(),
+            fn (Column $column) => $column->isAlwaysVisible() || ! in_array($column->getKey(), $this->hiddenColumns)
+        );
+    }
+
+    /**
+     * Columns the user can show or hide, keyed by column key.
+     */
+    public function toggleableColumns(): SupportCollection
+    {
+        if (! $this->getConfig()->hasColumnsControl()) {
+            return collect();
+        }
+
+        return collect($this->columns())
+            ->reject(fn (Column $column) => $column->isAlwaysVisible())
+            ->keyBy(fn (Column $column) => $column->getKey());
+    }
+
+    public function toggleColumn(string $key): void
+    {
+        abort_unless($this->toggleableColumns()->has($key), 404);
+
+        $visible = in_array($key, $this->hiddenColumns);
+
+        $this->hiddenColumns = $visible
+            ? array_values(array_diff($this->hiddenColumns, [$key]))
+            : [...$this->hiddenColumns, $key];
+
+        $store = app(ColumnVisibilityStore::class);
+        $user  = app(CurrentUserResolver::class)->resolve();
+
+        $store->put($this->getColumnsKey(), [...$store->get($this->getColumnsKey(), $user), $key => $visible], $user);
+    }
+
+    /**
+     * Stored choices are the user's own (key => visible), the column defaults fill the rest.
+     */
+    protected function resolveHiddenColumns(): array
+    {
+        $choices = app(ColumnVisibilityStore::class)->get(
+            $this->getColumnsKey(),
+            app(CurrentUserResolver::class)->resolve()
+        );
+
+        return $this->toggleableColumns()
+            ->filter(fn (Column $column, string $key) => ! ($choices[$key] ?? ! $column->isHiddenByDefault()))
+            ->keys()
+            ->all();
     }
 
     public function sortBy(string $column, string $direction): void
@@ -201,12 +270,18 @@ class SuperTableComponent extends Component
 
         $callback = $this->getConfig()->getSearchCallback();
 
-        return $callback($builder, $this->searchText);
+        // filters go as a third argument, so a search can reuse them to narrow its own lookups
+        return $callback($builder, $this->searchText, $this->filters);
     }
 
     protected function getPerpageKey(): string
     {
         return 'perpage_' . str($this->tableName)->snake()->toString();
+    }
+
+    protected function getColumnsKey(): string
+    {
+        return 'columns_' . str($this->tableName)->snake()->toString();
     }
 
     public function updatingPerPage(string $value): void
@@ -247,7 +322,7 @@ class SuperTableComponent extends Component
      * ---------------------
      */
 
-    public function getSavedFilters(): \Illuminate\Support\Collection
+    public function getSavedFilters(): SupportCollection
     {
         if (! $this->getConfig()->hasSavedFilters()) {
             return collect();

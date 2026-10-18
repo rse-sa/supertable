@@ -9,6 +9,8 @@ class AnchorColumn extends Column
 {
     public string|Closure|null $link = null;
 
+    protected bool $alwaysVisible = true;
+
     public function link(string|Closure $href): static
     {
         $this->link = $href;

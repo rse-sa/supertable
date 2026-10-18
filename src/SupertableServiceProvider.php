@@ -4,10 +4,12 @@ namespace RSE\SuperTable;
 
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
+use RSE\SuperTable\Contracts\ColumnVisibilityStore;
 use RSE\SuperTable\Contracts\CurrentUserResolver;
 use RSE\SuperTable\Contracts\PerPageStore;
 use RSE\SuperTable\Livewire\SimpleTableComponent;
 use RSE\SuperTable\Livewire\SuperTableComponent;
+use RSE\SuperTable\Support\SessionColumnVisibilityStore;
 use RSE\SuperTable\Support\TableRegistry;
 
 class SupertableServiceProvider extends ServiceProvider
@@ -20,6 +22,7 @@ class SupertableServiceProvider extends ServiceProvider
 
         $this->app->bind(CurrentUserResolver::class, config('supertable.user_resolver'));
         $this->app->bind(PerPageStore::class, config('supertable.per_page_store'));
+        $this->app->bind(ColumnVisibilityStore::class, config('supertable.column_visibility_store', SessionColumnVisibilityStore::class));
     }
 
     public function boot(): void

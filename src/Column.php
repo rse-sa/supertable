@@ -32,6 +32,10 @@ class Column
 
     protected bool $sortable = false;
 
+    protected bool $alwaysVisible = false;
+
+    protected bool $hiddenByDefault = false;
+
     public string|Closure|null $clickLink = null;
 
     public function __construct(string $key)
@@ -105,6 +109,38 @@ class Column
         $this->sortable = true;
 
         return $this;
+    }
+
+    /**
+     * Keep the column out of the columns control, it can't be hidden.
+     */
+    public function alwaysVisible(bool $alwaysVisible = true): static
+    {
+        $this->alwaysVisible = $alwaysVisible;
+
+        return $this;
+    }
+
+    /**
+     * Hidden until the user turns it on from the columns control.
+     * Only applies to tables with the columns control enabled.
+     */
+    public function hiddenByDefault(bool $hiddenByDefault = true): static
+    {
+        $this->hiddenByDefault = $hiddenByDefault;
+
+        return $this;
+    }
+
+    public function isAlwaysVisible(): bool
+    {
+        // a column without a key can't be stored as hidden
+        return $this->alwaysVisible || blank($this->key);
+    }
+
+    public function isHiddenByDefault(): bool
+    {
+        return $this->hiddenByDefault && ! $this->isAlwaysVisible();
     }
 
     public function clickLink(string|Closure $href): static

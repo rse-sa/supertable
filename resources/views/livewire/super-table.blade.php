@@ -20,7 +20,7 @@
                                     placeholder="{{ __('supertable::messages.search_placeholder') }}"
                                     id="searchText"
                                     name="searchText"
-                                    wire:model.live.debounce.250ms="searchText"
+                                    wire:model.live.debounce.{{ $this->getConfig()->getSearchDebounce() }}ms="searchText"
                                     class="w-full ps-8 pe-4 xl:w-96"
                                 />
                             </div>
@@ -55,6 +55,35 @@
                                     <i class="fa-solid fa-save text-slate-700"></i>
                                 </button>
                             @endif
+                        @endif
+
+                        @if($this->toggleableColumns()->isNotEmpty())
+                            <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                                <button
+                                    type="button"
+                                    @click="open = !open"
+                                    class="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-200 flex justify-center items-center dark:bg-gray-800 dark:hover:bg-gray-900 dark:border-gray-700"
+                                    title="{{ __('supertable::messages.shown_columns') }}"
+                                    aria-label="{{ __('supertable::messages.shown_columns') }}"
+                                    :aria-expanded="open"
+                                >
+                                    <i class="fa-solid fa-gear text-slate-700 dark:text-gray-200"></i>
+                                </button>
+                                <div x-show="open" x-cloak class="absolute end-0 z-30 mt-2 w-56 max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 shadow-lg dark:bg-gray-800 dark:border-gray-700">
+                                    <div class="px-2 pb-2 text-xs font-semibold text-slate-500 dark:text-gray-400">{{ __('supertable::messages.shown_columns') }}</div>
+                                    @foreach($this->toggleableColumns() as $columnKey => $column)
+                                        <label wire:key="{{ $this->tableName }}_col_{{ $columnKey }}" class="flex items-center gap-2 rounded px-2 py-1.5 text-sm text-slate-700 cursor-pointer hover:bg-slate-50 dark:text-gray-200 dark:hover:bg-gray-900">
+                                            <input
+                                                type="checkbox"
+                                                class="rounded border-slate-300"
+                                                wire:click="toggleColumn('{{ $columnKey }}')"
+                                                @checked(! in_array($columnKey, $this->hiddenColumns))
+                                            />
+                                            <span>{{ $column->getLabel() }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                            </div>
                         @endif
                     </div>
                 </div>
@@ -126,7 +155,7 @@
             </div>
             <x-twc::table>
                 <x-twc::table.thead class="[&>th]:border-x [&>th]:border-slate-100 dark:[&>th]:border-gray-900">
-                    @foreach($this->columns() as $columnKey => $columnClass)
+                    @foreach($this->visibleColumns() as $columnKey => $columnClass)
                             <?php
                             /** @var \RSE\SuperTable\Column|\RSE\SuperTable\BooleanColumn $columnClass */
                             ?>
@@ -163,7 +192,7 @@
                         ) : ($model['id'] ?? \Illuminate\Support\Str::random(32));
                         ?>
                     <x-twc::table.row class="[&>td]:border-x [&>td]:border-slate-50 dark:[&>td]:border-gray-800" wire:key="{{ $this->tableName  }}_r1_{{ $key }}">
-                        @foreach($this->columns() as $columnKey => $columnClass)
+                        @foreach($this->visibleColumns() as $columnKey => $columnClass)
                                 <?php
                                 /** @var \RSE\SuperTable\Column|\RSE\SuperTable\BooleanColumn $columnClass */
                                 $columnClass->model($model);

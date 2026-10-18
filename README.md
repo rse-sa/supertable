@@ -88,6 +88,37 @@ This activates a saved-filters strip (backed by the package's own `super_table_f
 migrated automatically) and a save/load/delete UI, scoped to the user resolved by your bound
 `CurrentUserResolver`.
 
+### Columns control
+
+Off by default: every column shows and there is no menu. Turn it on per table to give each user
+a gear menu in the header bar with a checkbox per column:
+
+```php
+SuperTableConfig::make()
+    ->setColumns([
+        Column::make('number')->label(__('Number'))->alwaysVisible(), // no checkbox, never hidden
+        Column::make('name')->label(__('Name')),
+        Column::make('notes')->label(__('Notes'))->hiddenByDefault(), // off until the user ticks it
+        AnchorColumn::make('open')->link(fn ($row) => route('contracts.show', $row)), // always visible
+    ])
+    ->withColumnsControl();
+```
+
+Only the user's own choices are stored (`column key => visible`), so a column marked
+`hiddenByDefault()` later still starts hidden for users who never touched it. `hiddenByDefault()`
+is ignored while the control is off. Choices go to the bound `ColumnVisibilityStore` (session by
+default, see "Swappable seams"). Exports always include every column.
+
+### Search
+
+The search callback also receives the active filter values as a third argument, handy when a
+search has to look up related rows first:
+
+```php
+->setSearchCallback(fn ($query, string $search, array $filters) => $query->where('title', 'like', "{$search}%"))
+->setSearchDebounce(600) // ms after typing stops, default 250; raise it for big tables
+```
+
 ## SimpleTable
 
 For cases where you'd rather write your own row markup than describe columns declaratively:
@@ -187,10 +218,11 @@ class MyUserResolver implements CurrentUserResolver
 // config/supertable.php
 'user_resolver' => \App\Support\MyUserResolver::class,
 'per_page_store' => \App\Support\MySettingsPerPageStore::class,
+'column_visibility_store' => \App\Support\MySettingsColumnVisibilityStore::class,
 ```
 
-Implement `RSE\SuperTable\Contracts\PerPageStore` the same way to plug in an existing
-settings/preferences system instead of the session-based default.
+Implement `RSE\SuperTable\Contracts\PerPageStore` and `RSE\SuperTable\Contracts\ColumnVisibilityStore`
+the same way to plug in an existing settings/preferences system instead of the session-based defaults.
 
 ## Testing
 
