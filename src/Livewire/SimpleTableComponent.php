@@ -11,11 +11,14 @@ use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithPagination;
+use RSE\SuperTable\Livewire\Concerns\SyncsFiltersWithUrl;
+use RSE\SuperTable\Query\SimpleTableQuery;
 use RSE\SuperTable\SimpleTableConfig;
 use RSE\SuperTable\SimpleTableRepo;
 
 class SimpleTableComponent extends Component
 {
+    use SyncsFiltersWithUrl;
     use WithPagination;
 
     #[Locked]
@@ -50,12 +53,43 @@ class SimpleTableComponent extends Component
 
         $this->parameters = $parameters;
 
-        $this->filters = array_filter($filters, fn ($value) => $value !== null && $value !== '');
+        $this->filters = array_filter(
+            array_merge($filters, $this->urlFilters(array_keys($filters))),
+            fn ($value) => $value !== null && $value !== ''
+        );
+
+        $this->search = $this->urlValue('q');
 
         $config = $this->getConfig();
 
         $this->orderBy  = $config->getOrderBy();
         $this->orderWay = $config->getOrderWay();
+    }
+
+    /**
+     * There's no filter list here, so take the given names plus every query key under the prefix.
+     * With an empty prefix only the given names are read, or every param on the page would become a filter.
+     *
+     * @return array<string, string>
+     */
+    protected function urlFilters(array $names): array
+    {
+        $prefix = $this->getConfig()->getUrlPrefix();
+
+        if ($prefix !== '') {
+            foreach (array_keys(request()->query()) as $key) {
+                if (str_starts_with($key, $prefix . '_')) {
+                    $names[] = substr($key, strlen($prefix) + 1);
+                }
+            }
+        }
+
+        return collect($names)
+            ->unique()
+            ->reject(fn ($name) => $name === 'q')
+            ->mapWithKeys(fn ($name) => [$name => $this->urlValue($name)])
+            ->reject(fn ($value) => $value === null)
+            ->all();
     }
 
     public function getConfig(): SimpleTableConfig
@@ -66,21 +100,19 @@ class SimpleTableComponent extends Component
 
     /**
      * Server-side parameters always win over what the browser sends.
-     *
-     * @return array<string, mixed>
      */
-    protected function queryParameters(): array
+    protected function tableQuery(): SimpleTableQuery
     {
-        return array_merge(
-            $this->filters,
-            $this->parameters,
-            $this->search !== null ? ['q' => $this->search] : [],
-        );
+        return SimpleTableQuery::for($this->getConfig())
+            ->parameters($this->parameters)
+            ->filters($this->filters)
+            ->search($this->search)
+            ->perPage($this->perPage);
     }
 
     protected function prepareQuery(): Builder|Relation
     {
-        return $this->getConfig()->getQuery($this->queryParameters());
+        return $this->tableQuery()->query();
     }
 
     #[On('simple-table-filter')]
@@ -96,6 +128,8 @@ class SimpleTableComponent extends Component
             $this->filters[$key] = $value;
         }
 
+        $this->syncUrl([$key => $value]);
+
         $this->filtersChanged();
     }
 
@@ -105,6 +139,8 @@ class SimpleTableComponent extends Component
         if ($table !== $this->tableName) {
             return;
         }
+
+        $this->syncUrl(array_fill_keys(array_keys($this->filters), ''));
 
         $this->filters = [];
 
@@ -119,6 +155,8 @@ class SimpleTableComponent extends Component
         }
 
         $this->search = $q;
+
+        $this->syncUrl(['q' => $q]);
 
         $this->resetPage($this->getConfig()->pageName);
     }

@@ -4,23 +4,38 @@ namespace RSE\SuperTable;
 
 use Exception;
 use RSE\SuperTable\Support\TableRegistry;
+use RSE\SuperTable\Tables\SuperTable;
 
 class SuperTableRepo
 {
-    public static function register(string $tableName, SuperTableConfig $config): void
+    /**
+     * @param  SuperTableConfig|class-string<SuperTable>  $config  a table class is built on first use
+     */
+    public static function register(string $tableName, SuperTableConfig|string $config): void
     {
-        app(TableRegistry::class)->put('supertable.' . $tableName, $config);
+        app(TableRegistry::class)->put(
+            'supertable.' . $tableName,
+            $config instanceof SuperTableConfig ? $config->setTableName($tableName) : $config,
+        );
+    }
+
+    public static function find(string $tableName): ?SuperTableConfig
+    {
+        $registry = app(TableRegistry::class);
+        $config   = $registry->get('supertable.' . $tableName);
+
+        if (is_string($config) && is_subclass_of($config, SuperTable::class)) {
+            $config = app($config)->toConfig()->setTableName($tableName);
+
+            $registry->put('supertable.' . $tableName, $config);
+        }
+
+        return $config instanceof SuperTableConfig ? $config : null;
     }
 
     /** @noinspection PhpUnhandledExceptionInspection */
     public static function getConfigInstance(string $tableName): SuperTableConfig
     {
-        $config = app(TableRegistry::class)->get('supertable.' . $tableName);
-
-        if (! $config instanceof SuperTableConfig) {
-            throw new Exception('Config Not found for superTable : ' . $tableName);
-        }
-
-        return $config;
+        return static::find($tableName) ?? throw new Exception('Config Not found for superTable : ' . $tableName);
     }
 }

@@ -14,15 +14,17 @@ use Livewire\Component;
 use Livewire\WithPagination;
 use RSE\SuperTable\Column;
 use RSE\SuperTable\Contracts\ColumnVisibilityStore;
-use RSE\SuperTable\Contracts\CurrentUserResolver;
 use RSE\SuperTable\Contracts\PerPageStore;
+use RSE\SuperTable\Livewire\Concerns\SyncsFiltersWithUrl;
 use RSE\SuperTable\Models\SuperTableFilter;
+use RSE\SuperTable\Query\SuperTableQuery;
 use RSE\SuperTable\SuperTableConfig;
 use RSE\SuperTable\SuperTableRepo;
-use stdClass;
+use RSE\SuperTable\TextFilter;
 
 class SuperTableComponent extends Component
 {
+    use SyncsFiltersWithUrl;
     use WithPagination;
 
     #[Url]
@@ -31,7 +33,7 @@ class SuperTableComponent extends Component
     #[Url]
     public string $orderWay = 'desc';
 
-    #[Url]
+    #[Url(except: 10)]
     public int $perPage = 10;
 
     protected bool $collapsible = false;
@@ -68,22 +70,27 @@ class SuperTableComponent extends Component
             $this->searchText = request()->query('q') ?? '';
         }
 
+        $this->searchText = $this->urlValue('q') ?? $this->searchText;
+
         $config = $this->getConfig();
 
-        $this->sortBy(
-            request('orderBy') ?? $config->orderBy ?? 'id',
-            request('orderWay') ?? $config->orderWay ?? 'desc',
-        );
+        // same rules as the api: config default first, then whatever valid parts the url carries
+        $query = SuperTableQuery::for($config)->sort(request('orderBy'), request('orderWay'));
+
+        $this->orderBy  = $query->getSort();
+        $this->orderWay = $query->getDirection();
 
         $this->perPage = app(PerPageStore::class)->get(
             $this->getPerpageKey(),
             10,
-            app(CurrentUserResolver::class)->resolve()
+            $this->getConfig()->resolveUser()
         );
 
         foreach ($this->filters() as $filter) {
-            $this->filters[$filter->getKey()] = $filter->getValue();
+            $this->filters[$filter->getKey()] = $this->urlValue($filter->getKey()) ?? $filter->getDefaultValue();
         }
+
+        $this->filters = $this->compactFilters($this->filters);
 
         $this->hiddenColumns = $this->resolveHiddenColumns();
     }
@@ -109,14 +116,7 @@ class SuperTableComponent extends Component
      */
     public function visibleColumns(): array
     {
-        if (! $this->getConfig()->hasColumnsControl()) {
-            return $this->columns();
-        }
-
-        return array_filter(
-            $this->columns(),
-            fn (Column $column) => $column->isAlwaysVisible() || ! in_array($column->getKey(), $this->hiddenColumns)
-        );
+        return $this->getConfig()->visibleColumns($this->hiddenColumns);
     }
 
     /**
@@ -124,13 +124,7 @@ class SuperTableComponent extends Component
      */
     public function toggleableColumns(): SupportCollection
     {
-        if (! $this->getConfig()->hasColumnsControl()) {
-            return collect();
-        }
-
-        return collect($this->columns())
-            ->reject(fn (Column $column) => $column->isAlwaysVisible())
-            ->keyBy(fn (Column $column) => $column->getKey());
+        return $this->getConfig()->toggleableColumns();
     }
 
     public function toggleColumn(string $key): void
@@ -144,7 +138,7 @@ class SuperTableComponent extends Component
             : [...$this->hiddenColumns, $key];
 
         $store = app(ColumnVisibilityStore::class);
-        $user  = app(CurrentUserResolver::class)->resolve();
+        $user  = $this->getConfig()->resolveUser();
 
         $store->put($this->getColumnsKey(), [...$store->get($this->getColumnsKey(), $user), $key => $visible], $user);
     }
@@ -154,25 +148,17 @@ class SuperTableComponent extends Component
      */
     protected function resolveHiddenColumns(): array
     {
-        $choices = app(ColumnVisibilityStore::class)->get(
+        return $this->getConfig()->hiddenColumns(app(ColumnVisibilityStore::class)->get(
             $this->getColumnsKey(),
-            app(CurrentUserResolver::class)->resolve()
-        );
-
-        return $this->toggleableColumns()
-            ->filter(fn (Column $column, string $key) => ! ($choices[$key] ?? ! $column->isHiddenByDefault()))
-            ->keys()
-            ->all();
+            $this->getConfig()->resolveUser()
+        ));
     }
 
     public function sortBy(string $column, string $direction): void
     {
-        $sortableColumns = collect($this->columns())
-            ->filter(fn ($column) => $column->isSortable())
-            ->map(fn ($column) => $column->getKey())
-            ->toArray();
+        $sortableColumns = SuperTableQuery::for($this->getConfig())->sortableColumns();
 
-        if (! in_array($direction, ['desc', 'asc']) || ! in_array($column, $sortableColumns)) {
+        if (! in_array($direction, ['desc', 'asc'], true) || ! in_array($column, $sortableColumns, true)) {
             return;
         }
 
@@ -180,14 +166,49 @@ class SuperTableComponent extends Component
         $this->orderWay = $direction;
     }
 
-    public function resetFilters(): void
+    /**
+     * Drop the values equal to the filter default, so the URL only carries what the user picked.
+     */
+    /**
+     * Every configured filter goes in, so a filter back on its default drops out of the URL.
+     */
+    protected function urlState(): array
+    {
+        $values = [];
+
+        foreach ($this->filters() as $filter) {
+            $values[$filter->getKey()] = $this->filters[$filter->getKey()] ?? '';
+        }
+
+        return [...$values, 'q' => $this->searchText];
+    }
+
+    public function compactFilters(array $values): array
     {
         foreach ($this->filters() as $filter) {
-            $this->filters[$filter->getKey()] = $filter->getValue();
+            $key = $filter->getKey();
+
+            if (array_key_exists($key, $values) && (string) $values[$key] === $filter->getDefaultValue()) {
+                unset($values[$key]);
+            }
         }
+
+        return $values;
+    }
+
+    public function filterValue(TextFilter $filter): ?string
+    {
+        return $this->filters[$filter->getKey()] ?? $filter->getDefaultValue();
+    }
+
+    public function resetFilters(): void
+    {
+        $this->filters = [];
 
         $this->searchText       = '';
         $this->selectedFilterId = null;
+
+        $this->syncUrl($this->urlState());
 
         $this->dispatch('input-reset');
     }
@@ -207,37 +228,33 @@ class SuperTableComponent extends Component
         return $this->getConfig()->getQuery();
     }
 
+    protected function tableQuery(): SuperTableQuery
+    {
+        return SuperTableQuery::for($this->getConfig())
+            ->filters($this->filters)
+            ->search($this->searchText)
+            ->sort($this->orderBy, $this->orderWay)
+            ->perPage($this->perPage);
+    }
+
     protected function prepareQuery(): EloquentBuilder|QueryBuilder
     {
-        $query = $this->query()->clone();
+        $tableQuery = $this->tableQuery();
 
-        $queryBefore = $query->toSql();
-        foreach ($this->filters() as $filter) {
-            $query = $filter->state($this->filters[$filter->getKey()] ?? null)->apply($query);
-        }
+        $query = $tableQuery->query();
 
-        $this->hasFilters = $queryBefore != $query->toSql();
-
-        if ($this->getConfig()->hasGlobalSearch()) {
-            $query = $this->applySearch($query);
-        }
+        $this->hasFilters = $tableQuery->hasFilters();
 
         return $query;
     }
 
     public function results(): Collection|LengthAwarePaginator
     {
-        $results = $this->prepareQuery()
-            ->reorder($this->orderBy, $this->orderWay)
-            ->paginate($this->perPage);
+        $tableQuery = $this->tableQuery();
 
-        if ($results->isNotEmpty() && head($results->items()) instanceof stdClass) {
-            $collection = $results->getCollection()->map(function (stdClass $row) {
-                return collect((array) $row);
-            });
+        $results = $tableQuery->paginate();
 
-            return $results->setCollection($collection);
-        }
+        $this->hasFilters = $tableQuery->hasFilters();
 
         return $results;
     }
@@ -245,6 +262,8 @@ class SuperTableComponent extends Component
     public function searchTextUpdated($query): void
     {
         $this->searchText = $query;
+
+        $this->syncUrl($this->urlState());
     }
 
     public function export(string $exportKey): mixed
@@ -253,7 +272,7 @@ class SuperTableComponent extends Component
 
         abort_unless($export, 404);
 
-        $query = $this->prepareQuery()->reorder($this->orderBy, $this->orderWay);
+        $query = $this->tableQuery()->sorted();
 
         return $export->run($query, [
             'tableName' => $this->tableName,
@@ -262,26 +281,14 @@ class SuperTableComponent extends Component
         ]);
     }
 
-    public function applySearch(EloquentBuilder|QueryBuilder $builder): EloquentBuilder|QueryBuilder
-    {
-        if (empty($this->searchText)) {
-            return $builder;
-        }
-
-        $callback = $this->getConfig()->getSearchCallback();
-
-        // filters go as a third argument, so a search can reuse them to narrow its own lookups
-        return $callback($builder, $this->searchText, $this->filters);
-    }
-
     protected function getPerpageKey(): string
     {
-        return 'perpage_' . str($this->tableName)->snake()->toString();
+        return $this->getConfig()->preferenceKey('perpage');
     }
 
     protected function getColumnsKey(): string
     {
-        return 'columns_' . str($this->tableName)->snake()->toString();
+        return $this->getConfig()->preferenceKey('columns');
     }
 
     public function updatingPerPage(string $value): void
@@ -294,15 +301,19 @@ class SuperTableComponent extends Component
         app(PerPageStore::class)->put(
             $this->getPerpageKey(),
             (int) $value,
-            app(CurrentUserResolver::class)->resolve()
+            $this->getConfig()->resolveUser()
         );
     }
 
     public function updatedFilters(): void
     {
+        $this->filters = $this->compactFilters($this->filters);
+
         if ($this->selectedFilterId !== null) {
             $this->selectedFilterId = null;
         }
+
+        $this->syncUrl($this->urlState());
 
         $this->resetPage();
     }
@@ -312,6 +323,8 @@ class SuperTableComponent extends Component
         if ($this->selectedFilterId !== null) {
             $this->selectedFilterId = null;
         }
+
+        $this->syncUrl($this->urlState());
 
         $this->resetPage();
     }
@@ -328,7 +341,7 @@ class SuperTableComponent extends Component
             return collect();
         }
 
-        $user = app(CurrentUserResolver::class)->resolve();
+        $user = $this->getConfig()->resolveUser();
 
         if (! $user) {
             return collect();
@@ -367,7 +380,7 @@ class SuperTableComponent extends Component
             'filterName.max'      => __('supertable::messages.filter_name_max'),
         ]);
 
-        $user = app(CurrentUserResolver::class)->resolve();
+        $user = $this->getConfig()->resolveUser();
 
         if (! $user) {
             $this->closeSaveFilterModal();
@@ -404,9 +417,11 @@ class SuperTableComponent extends Component
 
         $metadata = $filter->metadata;
 
-        $this->filters          = $metadata['filters'] ?? [];
+        $this->filters          = $this->compactFilters($metadata['filters'] ?? []);
         $this->searchText       = $metadata['searchText'] ?? '';
         $this->selectedFilterId = $filterId;
+
+        $this->syncUrl($this->urlState());
 
         $this->dispatch('input-reset');
 
@@ -449,7 +464,7 @@ class SuperTableComponent extends Component
 
     protected function findOwnedFilter(int $filterId): ?SuperTableFilter
     {
-        $user = app(CurrentUserResolver::class)->resolve();
+        $user = $this->getConfig()->resolveUser();
 
         if (! $user) {
             return null;

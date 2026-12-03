@@ -7,10 +7,16 @@ namespace RSE\SuperTable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Collection;
+use RSE\SuperTable\Concerns\GuardsAccess;
+use RSE\SuperTable\Concerns\HasUrlPrefix;
 use RSE\SuperTable\Exports\TableExport;
 
 class SuperTableConfig
 {
+    use GuardsAccess;
+    use HasUrlPrefix;
+
     public array $columns = [];
 
     public array $filters = [];
@@ -149,6 +155,60 @@ class SuperTableConfig
     public function getColumns(): array
     {
         return $this->columns;
+    }
+
+    /**
+     * Columns the user can show or hide, keyed by column key.
+     *
+     * @return Collection<string, Column>
+     */
+    public function toggleableColumns(): Collection
+    {
+        if (! $this->hasColumnsControl()) {
+            return collect();
+        }
+
+        return collect($this->getColumns())
+            ->reject(fn (Column $column) => $column->isAlwaysVisible())
+            ->keyBy(fn (Column $column) => $column->getKey());
+    }
+
+    /**
+     * Stored choices are the user's own (key => visible), the column defaults fill the rest.
+     *
+     * @param  array<string, bool>  $choices
+     * @return string[]
+     */
+    public function hiddenColumns(array $choices): array
+    {
+        return $this->toggleableColumns()
+            ->filter(fn (Column $column, string $key) => ! ($choices[$key] ?? ! $column->isHiddenByDefault()))
+            ->keys()
+            ->all();
+    }
+
+    /**
+     * @param  string[]  $hidden
+     * @return Column[]
+     */
+    public function visibleColumns(array $hidden): array
+    {
+        if (! $this->hasColumnsControl()) {
+            return $this->getColumns();
+        }
+
+        return array_values(array_filter(
+            $this->getColumns(),
+            fn (Column $column) => $column->isAlwaysVisible() || ! in_array($column->getKey(), $hidden, true)
+        ));
+    }
+
+    /**
+     * The key a preference (per page, columns) is stored under for this table.
+     */
+    public function preferenceKey(string $preference): string
+    {
+        return $preference . '_' . str($this->tableName)->snake()->toString();
     }
 
     public function hasColumnsControl(): bool

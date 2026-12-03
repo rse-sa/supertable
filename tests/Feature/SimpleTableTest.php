@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Http\Request;
 use RSE\SuperTable\Exports\TableExport;
 use RSE\SuperTable\Livewire\SimpleTableComponent;
 use RSE\SuperTable\SimpleTableConfig;
@@ -43,6 +44,54 @@ it('respects the parameters passed at mount time', function () {
     $component->mount('simple-posts-inactive', ['active' => false]);
 
     expect($component->results()->pluck('title'))->toContain('Inactive post');
+});
+
+it('round-trips filters and search through its own url key', function () {
+    $config = fn () => SimpleTableConfig::make()
+        ->setViewName('unused')
+        ->setQuery(fn (array $parameters) => Post::query()
+            ->when(isset($parameters['active']), fn ($query) => $query->where('active', $parameters['active']))
+            ->when($parameters['q'] ?? null, fn ($query, $q) => $query->where('title', 'like', "%{$q}%")));
+
+    SimpleTableRepo::register('simple-a', $config());
+    SimpleTableRepo::register('simple-b', $config()->setUrlPrefix('b'));
+    SimpleTableRepo::register('simple-bare', $config()->setUrlPrefix(''));
+
+    Post::create(['title' => 'Active post', 'active' => true]);
+    Post::create(['title' => 'Inactive post', 'active' => false]);
+    Post::create(['title' => 'Other inactive', 'active' => false]);
+
+    app()->instance('request', Request::create('/', 'GET', [
+        'simple_a_active' => '0',
+        'simple_a_empty'  => '',
+        'simple_a_q'      => 'Other',
+        'b_active'        => '1',
+        'type'            => 'blog',
+    ]));
+
+    $a = new SimpleTableComponent;
+    $a->mount('simple-a', [], ['active' => '1', 'type' => 'news']);
+
+    $b = new SimpleTableComponent;
+    $b->mount('simple-b');
+
+    // empty prefix reads only the names it was given, not every param on the page
+    $bare = new SimpleTableComponent;
+    $bare->mount('simple-bare', [], ['type' => 'news']);
+
+    expect($a->filters)->toBe(['active' => '0', 'type' => 'news']);
+    expect($a->search)->toBe('Other');
+    expect($b->filters)->toBe(['active' => '1']);
+    expect($b->search)->toBeNull();
+    expect($bare->filters)->toBe(['type' => 'blog']);
+
+    expect($a->results()->pluck('title')->all())->toBe(['Other inactive']);
+
+    $a->applyFilter('simple-a', 'active', '');
+    expect($a->filters)->toBe(['type' => 'news']);
+
+    $b->clearFilters('simple-b');
+    expect($b->filters)->toBe([]);
 });
 
 it('throws when a table name was never registered', function () {

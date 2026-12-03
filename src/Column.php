@@ -226,4 +226,66 @@ class Column
     {
         return $this->getValue();
     }
+
+    /*
+     * ---------------------
+     * JSON (API and Alpine UI)
+     * ---------------------
+     */
+
+    /**
+     * Tells the client how to draw the cells: text, badge, link or boolean.
+     */
+    public function getType(): string
+    {
+        return 'text';
+    }
+
+    /**
+     * The column in the table schema. Empty values are left out to keep the payload small.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        $label = $this->getLabel();
+
+        return array_filter([
+            'key'             => $this->getKey(),
+            'label'           => (string) $label,
+            'labelHtml'       => $label instanceof HtmlString,
+            'type'            => $this->getType(),
+            'sortable'        => $this->isSortable(),
+            'alwaysVisible'   => $this->isAlwaysVisible(),
+            'hiddenByDefault' => $this->isHiddenByDefault(),
+            'width'           => $this->getWidth(),
+            'class'           => $this->getClass(),
+            'headerClass'     => $this->getHeaderClass(),
+            'style'           => $this->getStyle(),
+        ], fn ($value) => $value !== null && $value !== '' && $value !== false);
+    }
+
+    /**
+     * The cell for one row. A plain value stays a plain value; html, links and a text
+     * direction turn it into an object.
+     */
+    public function toCell(Model|Collection $row): mixed
+    {
+        $this->model($row);
+
+        $value = $this->getValue();
+        $href  = $this->clickLink !== null ? (string) $this->evaluate('clickLink') : null;
+        $dir   = $this->direction !== null ? $this->getDirection() : null;
+
+        if (! $value instanceof HtmlString && $href === null && blank($dir)) {
+            return $value;
+        }
+
+        return array_filter([
+            'text' => $value instanceof HtmlString ? null : $value,
+            'html' => $value instanceof HtmlString ? $value->toHtml() : null,
+            'href' => $href,
+            'dir'  => $dir,
+        ], fn ($part) => ! blank($part));
+    }
 }

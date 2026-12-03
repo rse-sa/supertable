@@ -76,6 +76,8 @@ Then render it anywhere:
 <livewire:super-table table-name="contracts" />
 ```
 
+Filters and search live in the URL, prefixed with the table name (`-` becomes `_`), so Back keeps them and a link can open the table pre-filtered: `/logs?system_logs_status=error&system_logs_q=timeout`. SimpleTable does the same. Change the prefix with `->setUrlPrefix('logs')`, or pass `''` for bare keys. Build links with `route('logs', $config->urlParams(['status' => 'error']))`.
+
 ### Saved filters
 
 Off by default. Turn it on per table:
@@ -223,6 +225,150 @@ class MyUserResolver implements CurrentUserResolver
 
 Implement `RSE\SuperTable\Contracts\PerPageStore` and `RSE\SuperTable\Contracts\ColumnVisibilityStore`
 the same way to plug in an existing settings/preferences system instead of the session-based defaults.
+
+## Guards and authorization
+
+Each table reads its user from its own guards. The first guard with a user wins. With no guard set, the default guard is used.
+
+```php
+SuperTableConfig::make()
+    ->guard(['admin', 'sanctum'])          // web panel session, then mobile token
+    ->authorize(fn ($user, Request $request) => $user->can('view-orders'));
+```
+
+Livewire tables use these guards for saved filters and preferences. The JSON API and the Alpine UI also require `authorize()`. A table without it is never served.
+
+A custom `CurrentUserResolver` keeps working. Implement `RSE\SuperTable\Contracts\ResolvesUserFromGuards` on it to support per-table guards.
+
+## JSON API
+
+The route file decides which tables are exposed and which middleware runs. Any table a route does not list returns 404.
+
+```php
+// routes/web.php
+
+// a whole panel; only the listed tables are served
+Route::superTables('admin/tables', ['web', 'auth:admin'])
+    ->only(['orders', 'users'])
+    ->name('admin.tables');
+
+// the same table in another panel, with other middleware
+Route::superTables('branch/tables', ['web', 'auth:manager', 'branch.scope'])
+    ->only(['orders']);
+
+// one table on its own route, with extra middleware
+Route::superTable('admin/reports/orders', 'orders')
+    ->middleware('can:view-order-reports');
+```
+
+The name defaults to the uri with dots (`admin.tables`). Each group registers these routes:
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `{table}` | Rows and `meta`. Add `?schema=1` for columns, filters, exports and saved filters. |
+| GET | `{table}/export/{key}` | Runs an export with the current state. |
+| GET | `{table}/filters` | The user's saved filters. |
+| POST | `{table}/filters` | Saves `name`, `filters`, `search`. |
+| DELETE | `{table}/filters/{id}` | Deletes one of the user's saved filters. |
+| PUT | `{table}/preferences` | Stores `per_page` and `hidden` columns. |
+
+Query parameters: `filters[key]=value`, `q`, `sort`, `direction`, `page`, `per_page`, `hidden=a,b` and `p` (SimpleTable token). Sort only accepts sortable columns. `per_page` only accepts the values in `supertable.per_page_options`.
+
+```json
+{
+  "data": [{ "id": 7, "cells": { "title": "Order 7", "status": { "label": "Paid", "color": "success" }, "paid": true } }],
+  "meta": { "page": 1, "perPage": 10, "total": 93, "lastPage": 10, "sort": "id", "direction": "desc", "hasFilters": false }
+}
+```
+
+Cells are plain values unless they need more: `badge` gives `{label, color, icon}`, `link` gives `{href}`, a `clickLink` gives `{text, href}`, and a state closure that returns `HtmlString` gives `{html}`. Mobile clients can show the text of an html cell or skip it.
+
+Requests without a session (API tokens) store preferences in the `super_table_preferences` table. Run the package migrations after updating.
+
+### SimpleTable over the API
+
+A SimpleTable needs a `JsonResource` for its rows, and must declare the parameters the server sets:
+
+```php
+SimpleTableConfig::make()
+    ->setQuery(fn (array $parameters) => Order::where('customer_id', $parameters['customer_id']))
+    ->parameters(['customer_id'])
+    ->resource(OrderResource::class)
+    ->authorize(fn ($user) => $user->can('view-orders'));
+```
+
+Declared parameters only come from a signed token that the Blade component makes. The token works only for the same table, route group and user. A client that sends `filters[customer_id]` has that value dropped.
+
+For mobile, take them from the route instead and check them in `authorize()`, since a client can put any id in the URL:
+
+```php
+->resolveParametersUsing(fn (Request $request) => ['customer_id' => $request->route('customer')])
+```
+
+## Table classes
+
+A table can live in its own class. It is built only when a request needs it.
+
+```php
+use RSE\SuperTable\Tables\SuperTable;
+
+class OrdersTable extends SuperTable
+{
+    public function config(): SuperTableConfig
+    {
+        return SuperTableConfig::make()->setQuery(fn () => Order::query())->setColumns([...]);
+    }
+
+    public function guards(): array
+    {
+        return ['admin', 'sanctum'];
+    }
+
+    public function authorize(?Model $user, Request $request): bool
+    {
+        return $user?->can('view-orders') ?? false;
+    }
+}
+
+SuperTableRepo::register('orders', OrdersTable::class);
+```
+
+`RSE\SuperTable\Tables\SimpleTable` works the same way and adds `parameters(Request $request)` to read declared parameters from the route.
+
+## Alpine.js UI
+
+Import the script before `Alpine.start()`:
+
+```js
+// resources/js/app.js
+import '../../vendor/rse-sa/supertable/resources/js/supertable.js'
+```
+
+Add the package files to Tailwind so it keeps their classes, for example in Tailwind 4:
+
+```css
+@source '../../vendor/rse-sa/supertable/resources/**/*.{blade.php,js}';
+```
+
+Then place a table on any page. `route` is the name of the route group that serves it:
+
+```blade
+<x-supertable::table name="orders" route="admin.tables" />
+
+<x-supertable::simple-table name="customer-orders" route="admin.tables" :parameters="['customer_id' => $customer->id]">
+    <x-slot:head><th class="px-4 py-3 text-start">#</th><th class="px-4 py-3 text-start">Total</th></x-slot:head>
+    <x-slot:row><td class="px-4 py-3" x-text="row.id"></td><td class="px-4 py-3" x-text="row.total"></td></x-slot:row>
+</x-supertable::simple-table>
+```
+
+- The first page comes inside the HTML, so the table shows with no extra request.
+- Later responses under 200 ms keep the old rows, dimmed. Slower ones show skeleton rows with the same row count and column widths.
+- A new request cancels the one still running.
+- Filters, search, sort and page stay in the address bar under the table's URL prefix, the same keys the Livewire tables use.
+- All animation is off when the user has `prefers-reduced-motion` set.
+- Add `list` to `simple-table` to draw each row as a card or other element instead of a table row.
+
+Browser events: the UI sends `toast` (`detail: [{type, message}]`), `input-reset` and `simple-table-filters`. It listens for `simple-table-filter`, `simple-table-search` and `simple-table-clear-filters` (each with `detail.table`), plus `supertable-filter` and `supertable-search` for SuperTables. The save filter dialog is built in, so `modal_custom_open` is not used.
 
 ## Testing
 

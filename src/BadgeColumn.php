@@ -3,6 +3,8 @@
 namespace RSE\SuperTable;
 
 use Closure;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
 
 class BadgeColumn extends Column
@@ -32,6 +34,33 @@ class BadgeColumn extends Column
         $this->size = $size;
 
         return $this;
+    }
+
+    public function getType(): string
+    {
+        return 'badge';
+    }
+
+    public function toArray(): array
+    {
+        return [...parent::toArray(), 'size' => $this->size];
+    }
+
+    /**
+     * The color goes out as its name (success, danger...) or as the classes the closure gave.
+     */
+    public function toCell(Model|Collection $row): mixed
+    {
+        $this->model($row);
+
+        $label = $this->evaluate('state');
+
+        return array_filter([
+            'label' => $label instanceof HtmlString ? null : $label,
+            'html'  => $label instanceof HtmlString ? $label->toHtml() : null,
+            'color' => $this->colors ? $this->evaluate('colors') : null,
+            'icon'  => $this->icon ? $this->evaluate('icon') : null,
+        ], fn ($part) => ! blank($part));
     }
 
     public function render(): string|HtmlString

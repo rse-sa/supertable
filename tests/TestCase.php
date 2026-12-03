@@ -27,6 +27,11 @@ abstract class TestCase extends BaseTestCase
             'database' => ':memory:',
             'prefix'   => '',
         ]);
+
+        $app['config']->set('app.key', 'base64:' . base64_encode(str_repeat('k', 32)));
+        $app['config']->set('auth.providers.users.model', User::class);
+        $app['config']->set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
+        $app['config']->set('auth.guards.client', ['driver' => 'session', 'provider' => 'users']);
     }
 
     protected function setUp(): void

@@ -47,4 +47,18 @@ return [
 
     'column_visibility_store' => SessionColumnVisibilityStore::class,
 
+    /*
+    |--------------------------------------------------------------------------
+    | Page sizes (API and Alpine UI)
+    |--------------------------------------------------------------------------
+    |
+    | The page sizes a client may ask for. Anything else falls back to the
+    | default, so nobody can pull a whole table in one request.
+    |
+    */
+
+    'per_page_options' => [5, 10, 25, 50, 100],
+
+    'default_per_page' => 10,
+
 ];

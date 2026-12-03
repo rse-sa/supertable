@@ -61,6 +61,31 @@ class SelectFilter extends TextFilter
 
     /*
      * ---------------------
+     * JSON (API and Alpine UI)
+     * ---------------------
+     */
+
+    public function getType(): string
+    {
+        return 'select';
+    }
+
+    /**
+     * Options go out as a list, a JSON object would lose their order.
+     */
+    public function toArray(): array
+    {
+        return [
+            ...parent::toArray(),
+            'options' => collect($this->getOptions())
+                ->map(fn ($label, $value) => ['value' => (string) $value, 'label' => (string) $label])
+                ->values()
+                ->all(),
+        ];
+    }
+
+    /*
+     * ---------------------
      * Render
      * ---------------------
      */

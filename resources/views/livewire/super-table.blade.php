@@ -116,11 +116,11 @@
             </div>
         @endif
 
-        @if(count($this->filters) > 0)
+        @if(count($this->filters()) > 0)
             <div class="flex items-center gap-3">
                 <div class="grow grid grid-cols-1 md:grid-cols-2 lg:grid-cols-{{ $this->getConfig()->getFiltersPerRow() }} gap-4 p-3">
                     @foreach($this->filters() as $filter)
-                        {!! $filter->state($this->filters[$filter->getKey()] ?? null)->render() !!}
+                        {!! $filter->state($this->filterValue($filter))->render() !!}
                     @endforeach
                 </div>
 

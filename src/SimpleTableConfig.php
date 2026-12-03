@@ -8,10 +8,17 @@ use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+use RSE\SuperTable\Concerns\GuardsAccess;
+use RSE\SuperTable\Concerns\HasUrlPrefix;
 use RSE\SuperTable\Exports\TableExport;
 
 class SimpleTableConfig
 {
+    use GuardsAccess;
+    use HasUrlPrefix;
+
     public ?string $viewName = null;
 
     public ?string $title = null;
@@ -29,9 +36,74 @@ class SimpleTableConfig
     /** @var array<string, TableExport> */
     public array $exports = [];
 
+    /** @var string[] keys the server sets, a client can never send them */
+    public array $parameterKeys = [];
+
+    /** @var class-string<JsonResource>|null */
+    public ?string $resource = null;
+
+    public ?Closure $parametersResolver = null;
+
     public static function make(): self
     {
         return new self;
+    }
+
+    /**
+     * Declare the server-side parameter keys, e.g. ['customer_id']. Over the API they only come
+     * from a signed token, and filters with the same keys are dropped.
+     *
+     * @param  string[]  $keys
+     */
+    public function parameters(array $keys): self
+    {
+        $this->parameterKeys = array_values($keys);
+
+        return $this;
+    }
+
+    /**
+     * Take the declared parameters from the request when no signed token comes with it,
+     * e.g. fn (Request $request) => ['customer_id' => $request->route('customer')].
+     * Check those values in authorize(), a client can put any id in the URL.
+     */
+    public function resolveParametersUsing(?Closure $callback): self
+    {
+        $this->parametersResolver = $callback;
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function resolveParameters(Request $request): ?array
+    {
+        return $this->parametersResolver ? ($this->parametersResolver)($request) : null;
+    }
+
+    /**
+     * The JsonResource that turns each row into JSON for the API and the Alpine UI.
+     *
+     * @param  class-string<JsonResource>  $resource
+     */
+    public function resource(string $resource): self
+    {
+        $this->resource = $resource;
+
+        return $this;
+    }
+
+    /** @return string[] */
+    public function getParameterKeys(): array
+    {
+        return $this->parameterKeys;
+    }
+
+    /** @return class-string<JsonResource>|null */
+    public function getResource(): ?string
+    {
+        return $this->resource;
     }
 
     public function setViewName(string|View $viewName): self

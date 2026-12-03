@@ -2,7 +2,10 @@
 
 namespace RSE\SuperTable;
 
+use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
+use RSE\SuperTable\Routing\PendingTableRoutes;
 use Livewire\Livewire;
 use RSE\SuperTable\Contracts\ColumnVisibilityStore;
 use RSE\SuperTable\Contracts\CurrentUserResolver;
@@ -33,6 +36,23 @@ class SupertableServiceProvider extends ServiceProvider
 
         Livewire::component('super-table', SuperTableComponent::class);
         Livewire::component('simple-table', SimpleTableComponent::class);
+
+        // <x-supertable::table> and <x-supertable::simple-table>
+        Blade::componentNamespace('RSE\\SuperTable\\View\\Components', 'supertable');
+
+        Router::macro('superTables', function (string $prefix, array|string $middleware = []) {
+            /** @var Router $this */
+            return new PendingTableRoutes($this, $prefix, $middleware);
+        });
+
+        Router::macro('superTable', function (string $uri, string $table, array|string $middleware = []) {
+            /** @var Router $this */
+            return new PendingTableRoutes($this, $uri, $middleware, $table);
+        });
+
+        $this->publishes([
+            __DIR__ . '/../resources/js' => resource_path('js/vendor/supertable'),
+        ], 'supertable-js');
 
         $this->publishes([
             __DIR__ . '/../config/supertable.php' => config_path('supertable.php'),

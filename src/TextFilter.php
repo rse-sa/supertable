@@ -122,6 +122,11 @@ class TextFilter
         return $this->evaluate('state') ?? $this->defaultValue ?? '';
     }
 
+    public function getDefaultValue(): string
+    {
+        return $this->defaultValue ?? '';
+    }
+
     public function getLabel(): string|HtmlString
     {
         return $this->label ?? $this->key;
@@ -140,6 +145,30 @@ class TextFilter
     public function getKey(): string
     {
         return $this->key;
+    }
+
+    /*
+     * ---------------------
+     * JSON (API and Alpine UI)
+     * ---------------------
+     */
+
+    public function getType(): string
+    {
+        return 'text';
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        return array_filter([
+            'key'     => $this->getKey(),
+            'type'    => $this->getType(),
+            'label'   => (string) $this->getLabel(),
+            'default' => $this->getDefaultValue(),
+        ], fn ($value) => $value !== '');
     }
 
     /*

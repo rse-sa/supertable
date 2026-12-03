@@ -3,6 +3,8 @@
 namespace RSE\SuperTable;
 
 use Closure;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
 
 class AnchorColumn extends Column
@@ -21,6 +23,18 @@ class AnchorColumn extends Column
     public function getLabel(): string
     {
         return '';
+    }
+
+    public function getType(): string
+    {
+        return 'link';
+    }
+
+    public function toCell(Model|Collection $row): mixed
+    {
+        $this->model($row);
+
+        return ['href' => (string) $this->evaluate('link')];
     }
 
     public function render(): string|HtmlString
