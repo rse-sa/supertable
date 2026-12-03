@@ -39,12 +39,12 @@ class TableController extends Controller
         $config = $this->table($request);
         $user   = TableGate::check($config, $request);
         $export = $config->getExport((string) $request->route('export')) ?? abort(404);
-        $state  = TableState::fromRequest($request);
+        $query  = $this->payload($config, $request, $user)->query();
 
-        return $export->run($this->payload($config, $request, $user)->query()->sorted(), [
+        return $export->run($query->sorted(), [
             'tableName' => $config->tableName,
-            'filters'   => $state->filters,
-            'search'    => $state->search,
+            'filters'   => $query->getFilters(),
+            'search'    => TableState::fromRequest($request)->search,
         ]);
     }
 

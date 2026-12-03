@@ -310,7 +310,10 @@ it('runs an export with the current state', function () {
     Post::create(['title' => 'Alpha', 'active' => true]);
     Post::create(['title' => 'Beta', 'active' => false]);
 
-    $this->actingAs(apiUser())->get('admin/tables/posts/export/csv?filters[active]=1')->assertSee('exported:{"active":"1"}', false);
+    // the handler gets only the filters the query applied: no lists, no unknown keys
+    $this->actingAs(apiUser())
+        ->get('admin/tables/posts/export/csv?filters[active]=1&filters[title][]=Alpha&filters[unknown]=x')
+        ->assertSee('exported:{"active":"1"}', false);
 
     expect($count)->toBe(1);
 

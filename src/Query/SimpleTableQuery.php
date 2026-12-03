@@ -81,13 +81,21 @@ class SimpleTableQuery
      */
     public function queryParameters(): array
     {
-        $filters = array_diff_key($this->filters, array_flip($this->config->getParameterKeys()));
-
         return array_merge(
-            $filters,
+            $this->getFilters(),
             $this->parameters,
             $this->search !== null ? ['q' => $this->search] : [],
         );
+    }
+
+    /**
+     * The filters the query applies, without the declared parameter keys a client tried to send.
+     *
+     * @return array<string, mixed>
+     */
+    public function getFilters(): array
+    {
+        return array_diff_key($this->filters, array_flip($this->config->getParameterKeys()));
     }
 
     public function query(): Builder|Relation
