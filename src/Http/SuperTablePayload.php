@@ -51,7 +51,7 @@ class SuperTablePayload
         $filterKeys = array_map(fn (TextFilter $filter) => $filter->getKey(), $this->config->getFilters());
 
         return $this->query ??= SuperTableQuery::for($this->config)
-            ->filters(Arr::only($this->state->filters, $filterKeys))
+            ->filters(array_filter(Arr::only($this->state->filters, $filterKeys), is_string(...)))
             ->search($this->state->search)
             ->sort($this->state->sort, $this->state->direction)
             ->perPage($this->perPage())

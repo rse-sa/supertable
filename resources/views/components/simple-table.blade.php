@@ -7,6 +7,7 @@
 <div
     {{ $attributes->class('st-table relative mb-5 rounded-xl border border-slate-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800') }}
     x-data="simpleTable(@js($config))"
+    x-on:twc:filters-change="filterBarChanged($event)"
 >
     <div x-show="loading" x-cloak x-transition.opacity class="st-progress z-10 text-primary-500"></div>
 
@@ -40,6 +41,13 @@
             </div>
         </div>
     @endif
+
+    @isset($filters)
+        {{-- an <x-twc::filters.bar>, its changes reload the table --}}
+        <div {{ $filters->attributes->class('border-b border-slate-200 px-4 py-3 dark:border-gray-700') }}>
+            {{ $filters }}
+        </div>
+    @endisset
 
     @if($list)
         {{-- the row slot is one element per item, e.g. a card --}}

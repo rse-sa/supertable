@@ -114,3 +114,31 @@ it('refuses parameters the simple table did not declare', function () {
         </x-supertable::simple-table>
         BLADE);
 })->throws(Illuminate\View\ViewException::class, 'Declare the parameters [active]');
+
+it('reads a multi select filter from the page url and renders the filters slot', function () {
+    SimpleTableRepo::register('simple-posts', SimpleTableConfig::make()
+        ->setQuery(fn (array $parameters) => Post::query()
+            ->when($parameters['title'] ?? null, fn ($query, $titles) => $query->whereIn('title', $titles)))
+        ->resource(BladePostResource::class)
+        ->authorize(fn () => true));
+
+    Route::superTables('admin/tables')->only(['simple-posts'])->name('admin.tables');
+    app('router')->getRoutes()->refreshNameLookups();
+
+    app()->instance('request', Request::create('/posts', 'GET', ['simple_posts_title' => ['Beta']]));
+
+    $html = Blade::render(<<<'BLADE'
+        <x-supertable::simple-table name="simple-posts" route="admin.tables">
+            <x-slot:filters class="bg-slate-50"><div id="my-bar"></div></x-slot:filters>
+            <x-slot:row><td x-text="row.title"></td></x-slot:row>
+        </x-supertable::simple-table>
+        BLADE);
+
+    $config = alpineConfig($html, 'simpleTable');
+
+    expect($config['state']['filters'])->toBe(['title' => ['Beta']]);
+    expect($config['payload']['data'])->toBe([['id' => 2, 'title' => 'Beta']]);
+    expect($html)->toContain('x-on:twc:filters-change="filterBarChanged($event)"')
+        ->toContain('<div id="my-bar"></div>')
+        ->toContain('bg-slate-50');
+});

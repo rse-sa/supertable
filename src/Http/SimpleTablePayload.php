@@ -52,7 +52,7 @@ class SimpleTablePayload
 
         return SimpleTableQuery::for($this->config)
             ->parameters($this->parameters)
-            ->filters(array_filter($this->state->filters, fn ($value) => $value !== ''))
+            ->filters(array_filter($this->state->filters, fn ($value) => $value !== '' && $value !== []))
             ->search($this->state->search !== '' ? $this->state->search : null)
             ->perPage($perPage)
             ->page($this->state->page);

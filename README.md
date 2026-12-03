@@ -368,6 +368,34 @@ Then place a table on any page. `route` is the name of the route group that serv
 - All animation is off when the user has `prefers-reduced-motion` set.
 - Add `list` to `simple-table` to draw each row as a card or other element instead of a table row.
 
+### Filters on a SimpleTable
+
+Put an `<x-twc::filters.bar>` in the `filters` slot. Every change reloads the table:
+
+```blade
+<x-supertable::simple-table name="orders" route="admin.tables">
+    <x-slot:filters>
+        <x-twc::filters.bar>
+            <x-twc::filters.select name="status[]" label="Status" :multiple="true" :options="$statuses" />
+            <x-twc::filters.range name="total" label="Total" />
+        </x-twc::filters.bar>
+    </x-slot:filters>
+    <x-slot:row>...</x-slot:row>
+</x-supertable::simple-table>
+```
+
+The query closure gets the filters with the keys a plain GET form would send. `status[]` arrives as a list under `status`, and a range arrives as `total_min` and `total_max`:
+
+```php
+->setQuery(fn (array $parameters) => Order::query()
+    ->when($parameters['status'] ?? null, fn ($query, $statuses) => $query->whereIn('status', $statuses))
+    ->when($parameters['total_min'] ?? null, fn ($query, $min) => $query->where('total', '>=', $min)))
+```
+
+- The table owns the URL (`?orders_status[]=paid`), so leave `sync-url` off on the bar. The bar shows the filters from the URL when the page opens.
+- A SimpleTable always sorts by `setOrderBy()`, so `x-twc::filters.order-by` has no effect.
+- Over the API, send a list as `filters[status][]=paid&filters[status][]=sent`. SuperTable filters take one value and ignore lists.
+
 Browser events: the UI sends `toast` (`detail: [{type, message}]`), `input-reset` and `simple-table-filters`. It listens for `simple-table-filter`, `simple-table-search` and `simple-table-clear-filters` (each with `detail.table`), plus `supertable-filter` and `supertable-search` for SuperTables. The save filter dialog is built in, so `modal_custom_open` is not used.
 
 ## Testing

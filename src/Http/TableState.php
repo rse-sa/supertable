@@ -15,7 +15,7 @@ class TableState
     protected const RESERVED = ['q', 'sort', 'direction', 'page'];
 
     /**
-     * @param  array<string, string>  $filters
+     * @param  array<string, string|string[]>  $filters  lists only reach a SimpleTable
      * @param  string[]|null  $hidden  null means use the stored choice
      */
     public function __construct(
@@ -55,10 +55,15 @@ class TableState
     {
         $value = fn (string $name) => static::string($request->query($config->urlKey($name)));
 
+        // only a SimpleTable takes lists, a SuperTable filter holds one value
+        $filter = fn (string $name) => $config instanceof SimpleTableConfig
+            ? static::filterValue($request->query($config->urlKey($name)))
+            : $value($name);
+
         return new static(
             filters: collect(static::filterNames($request, $config))
-                ->mapWithKeys(fn ($name) => [$name => $value($name)])
-                ->filter(fn ($filter) => $filter !== null && $filter !== '')
+                ->mapWithKeys(fn ($name) => [$name => $filter($name)])
+                ->filter(fn ($filter) => $filter !== null && $filter !== '' && $filter !== [])
                 ->all(),
             search: $value('q') ?? '',
             sort: $value('sort'),
@@ -96,14 +101,31 @@ class TableState
     /**
      * An empty value stays: it clears a filter that has a default, like in the Livewire table.
      *
-     * @return array<string, string>
+     * @return array<string, string|string[]>
      */
     protected static function scalars(array $values): array
     {
         return collect($values)
-            ->filter(fn ($value, $key) => is_string($key) && (is_scalar($value) || $value === null))
-            ->map(fn ($value) => (string) $value)
+            ->filter(fn ($value, $key) => is_string($key))
+            ->map(fn ($value) => $value === null ? '' : static::filterValue($value))
+            ->reject(fn ($value) => $value === null)
             ->all();
+    }
+
+    /**
+     * A plain value, or a list of them for a multi select (?status[]=a&status[]=b).
+     *
+     * @return string|string[]|null
+     */
+    protected static function filterValue(mixed $value): string|array|null
+    {
+        if (! is_array($value)) {
+            return static::string($value);
+        }
+
+        return array_is_list($value) && collect($value)->every(fn ($item) => is_scalar($item))
+            ? array_map(strval(...), $value)
+            : null;
     }
 
     protected static function string(mixed $value): ?string

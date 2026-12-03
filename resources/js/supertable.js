@@ -147,7 +147,9 @@ function baseTable(config) {
             const params = new URLSearchParams()
 
             Object.entries(this.filters).forEach(([key, value]) => {
-                if (value !== null && value !== '') {
+                if (Array.isArray(value)) {
+                    value.forEach((item) => params.append(`filters[${key}][]`, item))
+                } else if (value !== null && value !== '') {
                     params.set(`filters[${key}]`, value)
                 }
             })
@@ -244,11 +246,20 @@ function baseTable(config) {
         syncUrl() {
             const url = new URL(window.location.href)
             const prefix = this.schema.urlPrefix ?? ''
-            const set = (name, value) => (value === null || value === '' || value === undefined)
-                ? url.searchParams.delete(urlKey(prefix, name))
-                : url.searchParams.set(urlKey(prefix, name), value)
 
-            this.urlState().forEach(([name, value]) => set(name, value))
+            this.urlState().forEach(([name, value]) => {
+                const key = urlKey(prefix, name)
+
+                url.searchParams.delete(key)
+                url.searchParams.delete(`${key}[]`)
+
+                // a list goes as key[]=a&key[]=b, so PHP reads it back as an array
+                if (Array.isArray(value)) {
+                    value.forEach((item) => url.searchParams.append(`${key}[]`, item))
+                } else if (value !== null && value !== '' && value !== undefined) {
+                    url.searchParams.set(key, value)
+                }
+            })
 
             window.history.replaceState(window.history.state, '', url)
         },
@@ -257,7 +268,10 @@ function baseTable(config) {
             const url = new URL(window.location.href)
             const prefix = this.schema.urlPrefix ?? ''
 
-            names.forEach((name) => url.searchParams.delete(urlKey(prefix, name)))
+            names.forEach((name) => {
+                url.searchParams.delete(urlKey(prefix, name))
+                url.searchParams.delete(`${urlKey(prefix, name)}[]`)
+            })
 
             window.history.replaceState(window.history.state, '', url)
         },
@@ -565,15 +579,23 @@ export function superTable(config) {
     })
 }
 
+function isBlank(value) {
+    return value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)
+}
+
 /**
- * Has no filter list of its own. Other code on the page drives it with the same events
- * the Livewire SimpleTable listened to: simple-table-filter, simple-table-search, simple-table-clear-filters.
+ * Has no filter list of its own. An <x-twc::filters.bar> in its `filters` slot drives it,
+ * and so do the events the Livewire SimpleTable listened to: simple-table-filter,
+ * simple-table-search, simple-table-clear-filters.
  */
 export function simpleTable(config) {
     return extend(baseTable(config), {
         init() {
+            // children init after us, so wait for the bar and its pills to register
+            this.$nextTick(() => this.hydrateFilterBar())
+
             this.listen('simple-table-filter', ({ key, value }) => {
-                if (value === null || value === undefined || value === '') {
+                if (isBlank(value)) {
                     delete this.filters[key]
                     this.forgetUrlKeys([key])
                 } else {
@@ -595,6 +617,45 @@ export function simpleTable(config) {
                 this.filtersChanged()
                 this.announceFilters()
             })
+        },
+
+        filterBar() {
+            const element = this.$el.querySelector('[x-data^="twcFiltersBar"]')
+
+            return element ? window.Alpine.$data(element) : null
+        },
+
+        /**
+         * Shows the filters from the page URL in the bar's pills.
+         */
+        hydrateFilterBar() {
+            this.filterBar()?.children.forEach((child) => child.hydrateFrom(this.filters))
+        },
+
+        /**
+         * twc:filters-change from the bar. The filters reach the query closure as a plain GET form
+         * would send them: status[] becomes a list under status, a range gives price_min and price_max.
+         */
+        filterBarChanged(event) {
+            const bar = window.Alpine.$data(event.target)
+            const filters = {}
+
+            bar.children.flatMap((child) => child.serializeParams()).forEach(([key, value]) => {
+                if (isBlank(value)) {
+                    return
+                }
+
+                if (key.endsWith('[]')) {
+                    (filters[key.slice(0, -2)] ??= []).push(value)
+                } else {
+                    filters[key] = value
+                }
+            })
+
+            this.forgetUrlKeys(Object.keys(this.filters).filter((key) => !(key in filters)))
+            this.filters = filters
+            this.filtersChanged()
+            this.announceFilters()
         },
 
         announceFilters() {

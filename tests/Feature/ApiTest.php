@@ -400,3 +400,35 @@ describe('simple tables', function () {
         $this->withoutExceptionHandling()->actingAs($user)->getJson("admin/tables/simple-posts?p={$token}");
     })->throws(LogicException::class, 'needs ->resource(');
 });
+
+it('passes a multi select filter to the simple table query as a list', function () {
+    SimpleTableRepo::register('simple-titles', SimpleTableConfig::make()
+        ->setQuery(fn (array $parameters) => Post::query()
+            ->when($parameters['title'] ?? null, fn ($query, $titles) => $query->whereIn('title', $titles)))
+        ->setOrderBy('id')
+        ->setOrderWay('asc')
+        ->resource(ApiPostResource::class)
+        ->authorize(fn () => true));
+
+    Route::superTables('admin/tables')->only(['simple-titles']);
+
+    collect(['Alpha', 'Beta', 'Gamma'])->each(fn ($title) => Post::create(['title' => $title, 'active' => true]));
+
+    $response = $this->actingAs(apiUser())
+        ->getJson('admin/tables/simple-titles?filters[title][]=Alpha&filters[title][]=Gamma')
+        ->assertOk();
+
+    expect($response->json('data'))->toBe([['id' => 1, 'title' => 'Alpha'], ['id' => 3, 'title' => 'Gamma']]);
+});
+
+it('ignores a list sent to a super table filter', function () {
+    apiPostsTable();
+    Route::superTables('admin/tables')->only(['posts']);
+
+    Post::create(['title' => 'Alpha', 'active' => true]);
+    Post::create(['title' => 'Beta', 'active' => false]);
+
+    $response = $this->actingAs(apiUser())->getJson('admin/tables/posts?filters[title][]=Alpha')->assertOk();
+
+    expect($response->json('meta.total'))->toBe(2);
+});
