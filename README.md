@@ -12,7 +12,9 @@
 |------------|----------------|
 | PHP        | ^8.2           |
 | Laravel    | ^11.0 \| ^12.0 |
-| Livewire   | ^3.0 \| ^4.0   |
+| Livewire   | ^3.0 \| ^4.0, optional |
+
+Livewire is only needed for `<livewire:super-table>` and `<livewire:simple-table>`. The JSON API and the Alpine `<x-supertable::*>` components work without it.
 
 The package's own Blade views hardcode the `x-twc::` component namespace (card, table, form
 elements, modal). Your app needs to make that namespace resolve — either by requiring

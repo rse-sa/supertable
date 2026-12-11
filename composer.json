@@ -1,6 +1,6 @@
 {
     "name": "rse-sa/supertable",
-    "description": "Livewire-backed data-table abstraction — fluent config builder plus a rich filterable/sortable SuperTable and a lightweight SimpleTable",
+    "description": "Data-table abstraction — fluent config builder, a JSON API with Alpine tables, and optional Livewire SuperTable and SimpleTable components",
     "type": "library",
     "license": "MIT",
     "autoload": {
@@ -15,14 +15,15 @@
     },
     "require": {
         "php": "^8.2",
-        "laravel/framework": "^11.0|^12.0",
-        "livewire/livewire": "^3.0|^4.0"
+        "laravel/framework": "^11.0|^12.0"
     },
     "require-dev": {
+        "livewire/livewire": "^3.0|^4.0",
         "orchestra/testbench": "^9.0",
         "pestphp/pest": "^3.0"
     },
     "suggest": {
+        "livewire/livewire": "Enables the <livewire:super-table> and <livewire:simple-table> components.",
         "maatwebsite/excel": "Allows registering Maatwebsite\\Excel export classes as table export handlers."
     },
     "extra": {

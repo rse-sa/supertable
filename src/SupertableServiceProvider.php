@@ -34,8 +34,11 @@ class SupertableServiceProvider extends ServiceProvider
         $this->loadTranslationsFrom(__DIR__ . '/../resources/lang', 'supertable');
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
 
-        Livewire::component('super-table', SuperTableComponent::class);
-        Livewire::component('simple-table', SimpleTableComponent::class);
+        // Livewire is optional (composer "suggest"); the API mode and <x-supertable::*> need none
+        if (class_exists(Livewire::class) && $this->app->bound('livewire')) {
+            Livewire::component('super-table', SuperTableComponent::class);
+            Livewire::component('simple-table', SimpleTableComponent::class);
+        }
 
         // <x-supertable::table> and <x-supertable::simple-table>
         Blade::componentNamespace('RSE\\SuperTable\\View\\Components', 'supertable');
